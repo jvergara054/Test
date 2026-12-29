@@ -107,11 +107,36 @@
     $('playBtn').textContent = on ? 'Pause' : 'Play';
     $('playBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
   }
+  var hasPhoto = false;
   function setPlace(place) {
     $('scene').dataset.place = place;
     $('placeStation').setAttribute('aria-pressed', place === 'station' ? 'true' : 'false');
     $('placeMall').setAttribute('aria-pressed', place === 'mall' ? 'true' : 'false');
+    $('placePhoto').setAttribute('aria-pressed', place === 'photo' ? 'true' : 'false');
+    $('photoTools').hidden = place !== 'photo';
+    $('ownPhoto').hidden = place !== 'photo' || !hasPhoto;
+    $('scene').classList.toggle('no-photo', !hasPhoto);
+    placeKiosk(place === 'photo');
   }
+  /* In photo mode the sliders place the screen; the drawn scenes use their built-in position. */
+  function placeKiosk(custom) {
+    var s = $('scene').style;
+    if (!custom) { s.removeProperty('--kx'); s.removeProperty('--ky'); s.removeProperty('--kh'); return; }
+    s.setProperty('--kx', $('kX').value + '%');
+    s.setProperty('--ky', $('kY').value + '%');
+    s.setProperty('--kh', $('kSize').value + '%');
+  }
+  $('placePhoto').addEventListener('click', function () { setPlace('photo'); });
+  ['kSize', 'kX', 'kY'].forEach(function (id) { $(id).addEventListener('input', function () { placeKiosk(true); }); });
+  $('photoTools').addEventListener('submit', function (e) { e.preventDefault(); });
+  $('photoFile').addEventListener('change', function () {
+    var file = $('photoFile').files[0];
+    if (!file) return;
+    var img = $('ownPhoto'), old = img.src;
+    img.onload = function () { hasPhoto = true; if (old && old.indexOf('blob:') === 0) URL.revokeObjectURL(old); setPlace('photo'); };
+    img.onerror = function () { hasPhoto = false; setPlace('photo'); };
+    img.src = URL.createObjectURL(file);
+  });
   $('playBtn').addEventListener('click', function () { setPlaying(!playing); });
   $('placeStation').addEventListener('click', function () { setPlace('station'); });
   $('placeMall').addEventListener('click', function () { setPlace('mall'); });
@@ -121,7 +146,7 @@
 
   var hot = window.claude && window.claude.hot;
   function start(saved) {
-    if (saved && saved.place) setPlace(saved.place);
+    if (saved && saved.place && saved.place !== 'photo') setPlace(saved.place);
     if (saved && saved.clock) clock = saved.clock;
     setPlaying(saved && saved.playing !== undefined ? saved.playing : playing);
     render(true);

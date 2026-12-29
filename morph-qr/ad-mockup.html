@@ -112,8 +112,23 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .scene[data-place="station"] .kiosk .legs { border-color: #6d7178; }
 .scene[data-place="station"] .kiosk .shadow { left: -45%; right: -45%; height: 9%; background: radial-gradient(closest-side, rgba(0,0,0,.75), transparent); }
 
+/* Your own photo as the backdrop. */
+.scene .own { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene[data-place="photo"] .back, .scene[data-place="photo"] .ceiling,
+.scene[data-place="photo"] .floor, .scene[data-place="photo"] .pillar { display: none; }
+.scene[data-place="photo"] { background: #1a1c22; }
+.scene .empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: flex-end; padding: 6%; color: var(--muted); font-size: 14px; text-align: right; }
+.scene[data-place="photo"].no-photo .empty { display: flex; }
+.place-photo { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.place-photo .note { flex-basis: 100%; }
+.file { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.slide { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 150px; flex: 1; }
+.slide input { width: 100%; accent-color: var(--accent); margin: 0; }
+
 /* The freestanding screen. */
-.kiosk { position: absolute; left: 47%; bottom: 6%; height: 84%; aspect-ratio: 9 / 19; transform: translateX(-50%); }
+.kiosk { position: absolute; left: var(--kx, 47%); bottom: var(--ky, 6%); height: var(--kh, 84%); aspect-ratio: 9 / 19; transform: translateX(-50%); }
 .kiosk .legs { position: absolute; left: 6%; right: 6%; top: 76%; bottom: 3%; border-left: .7cqw solid #8d9097; border-right: .7cqw solid #8d9097; }
 .kiosk .base { position: absolute; left: 0; right: 0; bottom: 0; height: 3%; background: linear-gradient(#a9acb2, #6d7076); border-radius: .3cqw; }
 .kiosk .shadow { position: absolute; left: -30%; right: -30%; bottom: -3%; height: 7%; background: radial-gradient(closest-side, rgba(0,0,0,.55), transparent); }
@@ -227,6 +242,7 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
       <div class="seg" role="group" aria-label="Location">
         <button type="button" id="placeStation" aria-pressed="true">Train station</button>
         <button type="button" id="placeMall" aria-pressed="false">Mall</button>
+        <button type="button" id="placePhoto" aria-pressed="false">Your photo</button>
       </div>
       <button type="button" class="btn" id="playBtn" aria-pressed="true">Pause</button>
     </div>
@@ -235,6 +251,8 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
   <div class="stage">
   <div class="scene" id="scene" data-place="station">
     <canvas class="photo" id="stationArt" aria-hidden="true"></canvas>
+    <img class="own" id="ownPhoto" alt="Your location photo" hidden>
+    <div class="empty">Choose a photo of your location below.<br>The screen will stand in front of it.</div>
     <div class="back"></div>
     <div class="ceiling"></div>
     <div class="floor"></div>
@@ -278,6 +296,14 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
   </aside>
   </div>
 
+
+  <form class="place-photo" id="photoTools" hidden>
+    <label class="btn file" for="photoFile">Choose a photo<input type="file" id="photoFile" accept="image/png,image/jpeg,image/webp"></label>
+    <label class="slide" for="kSize"><span>Screen size</span><input type="range" id="kSize" min="30" max="95" value="84"></label>
+    <label class="slide" for="kX"><span>Left to right</span><input type="range" id="kX" min="5" max="95" value="47"></label>
+    <label class="slide" for="kY"><span>Height off the floor</span><input type="range" id="kY" min="0" max="40" value="6"></label>
+    <p class="note">Use a photo you took or have the rights to. It stays in your browser and is not uploaded.</p>
+  </form>
 
   <section>
     <h2>How one change plays out</h2>
