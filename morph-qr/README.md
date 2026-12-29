@@ -29,9 +29,16 @@ Every pattern is decoded in the page with jsQR after each change. A pattern that
 
 - GIF (loops forever), video (MP4 or WebM, one loop), PNG of the current pattern.
 
+## Screen ad mock-up
+
+`ad-mockup.html` shows the code running on a portrait ad screen in a drawn train station or mall, with a close-up, a frame-by-frame strip of one change, and the page each pattern opens. The brand and links in it are placeholders.
+
 ## Files
 
-- `app.js` – state, QR model, drawing, animation, export
+- `engine.js` – builds the patterns and draws any moment of the animation; shared by the app and the mock-up
+- `ad-mockup.html`, `ad-mockup.js` – the screen ad mock-up
+
+- `app.js` – the maker's interface: settings, preview, scan test, export
 - `gif.js` – small GIF encoder (median-cut palette + LZW)
 - `vendor/qrcode.js` – [node-qrcode](https://github.com/soldair/node-qrcode) 1.5.1 browser build (MIT)
 - `vendor/jsQR.js` – [jsQR](https://github.com/cozmo/jsQR) 1.4.0 (Apache-2.0)

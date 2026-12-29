@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morph QR screen ad mock-up</title>
+<meta name="claude:search" content="A mock-up of a digital advertising screen in a train station or shopping mall, showing a fashion-style fragrance ad for a made-up brand with a live morphing QR code. The code melts like liquid between three patterns, each opening a different page. Switch between station and mall, pause the animation, and see a frame-by-frame strip of how the code changes. Also known as a digital out-of-home or kiosk ad preview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: one wide scene with the screen standing in it and a close-up beside it; the frame strip and destinations sit below. */
+  --bg: #0d0e14;
+  --surface: #171922;
+  --ink: #eef0f7;
+  --muted: #9da2b8;
+  --line: #2b2e3d;
+  --accent: #ff2e93;      /* the ad's magenta, reused for the page's active states */
+  --ok: #58d6a6;
+  --font-display: "Bodoni Moda", "Didot", "Times New Roman", serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--font-body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 20px 40px; display: flex; flex-direction: column; gap: 18px; }
+
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; }
+.head h1 { margin: 0; font: 600 22px/1.2 var(--font-body); letter-spacing: -0.01em; text-wrap: balance; }
+.head p { margin: 2px 0 0; color: var(--muted); font-size: 14px; max-width: 60ch; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button, .btn {
+  font: 600 14px/1 var(--font-body); color: var(--ink); background: var(--surface);
+  border: 0; padding: 10px 14px; cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.btn { border: 1px solid var(--line); border-radius: 9px; min-width: 76px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- the scene ---------- */
+.scene {
+  position: relative; overflow: hidden; border-radius: 16px; border: 1px solid var(--line);
+  aspect-ratio: 16 / 9; min-height: 420px; container-type: size;
+  --wall: #0f1114; --floor-a: #4a372b; --floor-b: #2a1f19; --glow: .55;
+  background: var(--wall);
+}
+.scene .back, .scene .ceiling, .scene .floor, .scene .pillar { position: absolute; }
+
+/* Station: dark platform, track fence, far platform lights, strip lights overhead. */
+.scene .back {
+  inset: 9% 0 24% 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(0,0,0,.85) 0 1.1cqw, transparent 1.1cqw 4.2cqw),
+    linear-gradient(180deg, transparent 0 38%, #0a0b0d 38% 41%, transparent 41% 100%),
+    linear-gradient(90deg, #1d262a 0 12%, #6f7d78 12% 30%, #2b3334 30% 44%, #8b9690 44% 58%, #252c2e 58% 70%, #77837e 70% 88%, #1d2427 88% 100%);
+  filter: saturate(.7) brightness(.62);
+}
+.scene .ceiling {
+  inset: 0 0 91% 0; background: #08090b;
+  box-shadow: 0 1cqh 2cqh rgba(0,0,0,.6);
+}
+.scene .ceiling::before, .scene .ceiling::after {
+  content: ""; position: absolute; bottom: 12%; height: 22%; border-radius: 99px;
+  background: #f4f7ff; box-shadow: 0 0 2.4cqw .6cqw rgba(214,228,255,.55);
+}
+.scene .ceiling::before { left: 16%; width: 26%; }
+.scene .ceiling::after { left: 62%; width: 26%; }
+.scene .floor {
+  inset: 76% 0 0 0;
+  background:
+    linear-gradient(180deg, #e0b21c 0 9%, #8a6c10 9% 11%, transparent 11%),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 .15cqw, transparent .15cqw 7cqw),
+    linear-gradient(180deg, var(--floor-a), var(--floor-b));
+}
+.scene .pillar {
+  left: 4.5%; top: 0; bottom: 22%; width: 5.5%;
+  background: linear-gradient(90deg, #0b1220, #1b2a44 45%, #0d1626);
+  box-shadow: 1cqw 0 2cqw rgba(0,0,0,.5);
+}
+
+/* Mall: bright concourse, lit shopfronts, pale stone floor. */
+.scene[data-place="mall"] { --wall: #d9d3c8; --floor-a: #e9e4da; --floor-b: #bdb5a6; --glow: .25; }
+.scene[data-place="mall"] .back {
+  inset: 12% 0 26% 0; filter: none;
+  background:
+    repeating-linear-gradient(90deg, #3a3631 0 .35cqw, transparent .35cqw 24.5cqw),
+    linear-gradient(180deg, #2f2b27 0 7%, transparent 7% 100%),
+    linear-gradient(90deg, #f6e7c8 0 24%, #cfe0e4 24% 49%, #f3d9c9 49% 74%, #e6ead2 74% 100%);
+}
+.scene[data-place="mall"] .ceiling { inset: 0 0 88% 0; background: #f2efe9; box-shadow: none; }
+.scene[data-place="mall"] .ceiling::before, .scene[data-place="mall"] .ceiling::after {
+  height: 14%; bottom: 20%; background: #fffdf5; box-shadow: 0 0 2cqw .4cqw rgba(255,244,214,.9);
+}
+.scene[data-place="mall"] .floor {
+  inset: 74% 0 0 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(120,110,95,.25) 0 .12cqw, transparent .12cqw 12cqw),
+    linear-gradient(180deg, var(--floor-a), var(--floor-b));
+}
+.scene[data-place="mall"] .pillar { background: linear-gradient(90deg, #cfc8bb, #f1ede5 45%, #c9c2b4); box-shadow: 1cqw 0 2cqw rgba(60,50,40,.18); }
+
+/* The freestanding screen. */
+.kiosk { position: absolute; left: 31%; bottom: 6%; height: 84%; aspect-ratio: 9 / 19; transform: translateX(-50%); }
+.kiosk .legs { position: absolute; left: 6%; right: 6%; top: 76%; bottom: 3%; border-left: .7cqw solid #8d9097; border-right: .7cqw solid #8d9097; }
+.kiosk .base { position: absolute; left: 0; right: 0; bottom: 0; height: 3%; background: linear-gradient(#a9acb2, #6d7076); border-radius: .3cqw; }
+.kiosk .shadow { position: absolute; left: -30%; right: -30%; bottom: -3%; height: 7%; background: radial-gradient(closest-side, rgba(0,0,0,.55), transparent); }
+.kiosk .spill { position: absolute; left: -45%; right: -45%; bottom: -6%; height: 16%; background: radial-gradient(closest-side, rgba(255,120,190,var(--glow)), transparent); mix-blend-mode: screen; }
+.bezel {
+  position: absolute; left: 0; right: 0; top: 0; height: 78%;
+  background: #050506; border-radius: .7cqw; padding: .55cqw;
+  box-shadow: 0 0 5cqw rgba(255,255,255,calc(var(--glow) * .5)), 0 1cqw 2cqw rgba(0,0,0,.5);
+}
+
+/* ---------- the ad ---------- */
+.ad {
+  position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: .3cqw;
+  container-type: size; background: #e9e6e1; color: #1b0b1f;
+  display: grid; grid-template-rows: auto 1fr auto;
+}
+.ad .brand { text-align: center; padding: 5cqw 0 2cqw; font: 500 11cqw/1 var(--font-display); letter-spacing: .32em; text-indent: .32em; }
+.ad .art { position: relative; min-height: 0; overflow: hidden; }
+.ad .slab { position: absolute; inset: 0 12% 0 12%; background: linear-gradient(180deg, #8e9299, #5e6269); }
+.ad .pool {
+  position: absolute; left: 4%; right: 4%; top: 26%; bottom: -6%;
+  background: radial-gradient(120% 90% at 30% 20%, #ff6bb5, #ff2e93 45%, #c40d6b);
+  border-radius: 46% 54% 38% 62% / 55% 42% 58% 45%;
+  animation: pool 11s ease-in-out infinite alternate;
+}
+@keyframes pool {
+  to { border-radius: 58% 42% 55% 45% / 42% 58% 40% 60%; transform: translateY(-2%) rotate(2deg); }
+}
+.ad .bottle { position: absolute; left: 50%; bottom: 10%; width: 26%; aspect-ratio: 5 / 8; transform: translateX(-50%); }
+.ad .bottle i { position: absolute; display: block; }
+.ad .bottle .cap { left: 34%; right: 34%; top: 0; height: 20%; background: #17090f; }
+.ad .bottle .glass { left: 0; right: 0; top: 18%; bottom: 0; background: linear-gradient(120deg, rgba(255,255,255,.75), rgba(255,255,255,.22) 40%, rgba(255,255,255,.5)); border: .5cqw solid rgba(255,255,255,.8); }
+.ad .bottle .tag { left: 22%; right: 22%; top: 50%; height: 18%; background: #17090f; }
+.ad .line { position: absolute; left: 0; right: 0; top: 7%; text-align: center; color: #fff; font: 500 5.4cqw/1.1 var(--font-display); font-style: italic; }
+
+.ad .scan { display: grid; grid-template-columns: 44% 1fr; gap: 4cqw; align-items: center; padding: 4cqw 5cqw 4.5cqw; background: #fff; }
+.ad canvas { display: block; width: 100%; height: auto; }
+.ad .cta { min-width: 0; }
+.ad .cta small { display: block; font: 600 3.3cqw/1.2 var(--font-body); letter-spacing: .14em; text-transform: uppercase; color: #6a5a70; }
+.ad .offer { position: relative; height: 16cqw; margin: 1.2cqw 0 1.6cqw; }
+.ad .offer span { position: absolute; inset: 0; font: 700 7.4cqw/1.05 var(--font-display); transition: opacity .7s ease; opacity: 0; }
+.ad .offer span.on { opacity: 1; }
+.ad .cta p { margin: 0; font: 400 3cqw/1.3 var(--font-body); color: #6a5a70; }
+
+/* Close-up beside the screen. */
+.closeup {
+  position: absolute; right: 4%; top: 13%; width: 30%; max-width: 330px;
+  background: rgba(12,13,18,.82); backdrop-filter: blur(6px);
+  border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; color: #eef0f7;
+}
+.closeup canvas { display: block; width: 100%; height: auto; border-radius: 8px; }
+.closeup .cap { font: 500 12px/1.3 var(--font-mono); color: #b6bbd0; letter-spacing: .04em; text-transform: uppercase; }
+.now { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: 600; font-size: 14px; min-height: 22px; }
+.lamp { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; }
+.now[data-state="morph"] .lamp { background: transparent; box-shadow: inset 0 0 0 2px #b6bbd0; }
+.now-url { font: 500 12px/1.4 var(--font-mono); color: #b6bbd0; overflow-wrap: anywhere; }
+.track { position: relative; display: flex; gap: 3px; height: 8px; }
+.track .seg-h { background: #eef0f7; opacity: .85; border-radius: 2px 0 0 2px; }
+.track .seg-m { background: repeating-linear-gradient(135deg, #b6bbd0 0 2px, transparent 2px 5px); border-radius: 0 2px 2px 0; }
+.track .unit { flex: 1; display: flex; }
+.playhead { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--accent); border-radius: 2px; }
+
+/* ---------- below the scene ---------- */
+section h2 { margin: 0 0 4px; font: 600 17px/1.3 var(--font-body); }
+section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 70ch; }
+.strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.strip li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.strip canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+.strip b { font-weight: 600; font-size: 14px; line-height: 1.25; }
+.strip span { font: 400 12px/1.35 var(--font-body); color: var(--muted); }
+.strip time { font: 500 12px/1 var(--font-mono); color: var(--accent); }
+.strip li.still { border-color: var(--ok); }
+.strip li.still time { color: var(--ok); }
+
+.dests { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.dests li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.dests canvas { width: 100%; height: auto; display: block; border-radius: 6px; }
+.dests b { display: block; font-weight: 600; }
+.dests code { font: 400 12.5px/1.4 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.note { color: var(--muted); font-size: 13px; margin: 0; max-width: 75ch; }
+
+@media (max-width: 860px) {
+  .scene { aspect-ratio: auto; height: 560px; }
+  .kiosk { left: 50%; }
+  .closeup { position: static; width: auto; max-width: none; background: var(--surface); border-color: var(--line); backdrop-filter: none; }
+  .closeup canvas { max-width: 300px; margin: 0 auto; }
+  .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dests { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .wrap { padding-inline: 16px; }
+  .scene { height: 480px; }
+  .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .ad .pool { animation: none; } .ad .offer span { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <div>
+      <h1>Morph QR on a public screen</h1>
+      <p>A portrait ad screen as it would stand on a platform or a mall concourse. The code on it is live: it holds still to be scanned, then melts into the next pattern.</p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Location">
+        <button type="button" id="placeStation" aria-pressed="true">Train station</button>
+        <button type="button" id="placeMall" aria-pressed="false">Mall</button>
+      </div>
+      <button type="button" class="btn" id="playBtn" aria-pressed="true">Pause</button>
+    </div>
+  </header>
+
+  <div class="scene" id="scene" data-place="station">
+    <div class="back"></div>
+    <div class="ceiling"></div>
+    <div class="floor"></div>
+    <div class="pillar"></div>
+
+    <div class="kiosk">
+      <div class="shadow"></div>
+      <div class="spill"></div>
+      <div class="legs"></div>
+      <div class="base"></div>
+      <div class="bezel">
+        <div class="ad" role="img" aria-label="Ad for a made-up fragrance, Oriel Tidal, with a QR code that changes pattern">
+          <div class="brand">ORIEL</div>
+          <div class="art">
+            <div class="slab"></div>
+            <div class="pool"></div>
+            <div class="line">Tidal, eau de parfum</div>
+            <div class="bottle"><i class="cap"></i><i class="glass"></i><i class="tag"></i></div>
+          </div>
+          <div class="scan">
+            <canvas id="adCode" width="480" height="480"></canvas>
+            <div class="cta">
+              <small>Scan now for</small>
+              <div class="offer" id="offer"></div>
+              <p>The code changes. So does what you get.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="closeup" id="closeup" aria-label="Close-up of the code">
+      <span class="cap">Close-up of the code</span>
+      <canvas id="bigCode" width="640" height="640"></canvas>
+      <div class="now" id="now" data-state="hold">
+        <span class="lamp" aria-hidden="true"></span><span id="nowText">Scannable now, opens</span>
+        <span class="now-url" id="nowUrl"></span>
+      </div>
+      <div class="track" id="track" aria-hidden="true"><span class="playhead" id="playhead"></span></div>
+    </aside>
+  </div>
+
+  <section>
+    <h2>How one change plays out</h2>
+    <p>Six moments from a single change, from the first pattern to the second. The code can be scanned in the first and last; in between it is liquid for about two and a half seconds.</p>
+    <ol class="strip" id="strip"></ol>
+  </section>
+
+  <section>
+    <h2>What each pattern opens</h2>
+    <p>Three patterns take turns on the screen. A passer-by lands on the page for whichever one is showing when they scan.</p>
+    <ol class="dests" id="dests"></ol>
+  </section>
+
+  <p class="note">Oriel, the offers and the example.com links are placeholders made up for this mock-up. Swap in your own brand, artwork and links.</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="goo" color-interpolation-filters="sRGB">
+    <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="4" result="soft"/>
+    <feGaussianBlur id="gooBlur2" in="SourceGraphic" stdDeviation="8" result="pool"/>
+    <feComposite id="gooMix" in="soft" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0" result="part"/>
+    <feComposite id="gooMix2" in="pool" in2="part" operator="arithmetic" k1="0" k2="0" k3="1" k4="0"/>
+    <feComponentTransfer><feFuncA id="gooCut" type="linear" slope="20" intercept="-9"/></feComponentTransfer>
+  </filter>
+</svg>
+
+<script src="vendor/qrcode.js"></script>
+<script src="engine.js"></script>
+<script src="ad-mockup.js"></script>
+</body>
+</html>
