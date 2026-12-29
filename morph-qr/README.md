@@ -19,7 +19,7 @@ All patterns are forced to the same QR version so the grid stays the same size a
 
 ## Motion
 
-Liquid (modules pool together and pull apart like drops), ripple, sweep, scatter and melt. Each pattern holds still between morphs so it can be scanned.
+Liquid (modules pour out of and drain into their neighbors in irregular waves, pooling into blobs that sway before settling), ripple, sweep, scatter and melt. Each pattern holds still between morphs so it can be scanned.
 
 ## Scan test
 

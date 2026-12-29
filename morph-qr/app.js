@@ -30,7 +30,7 @@
     tint: 45,
     motion: 'liquid',
     hold: 2.5,
-    morph: 0.9,
+    morph: 1.4,
     size: 480,
     caption: true
   };
@@ -177,13 +177,90 @@
     return v;
   }
 
-  function buildPath(v, g, parts) {
+  /* ----- organic motion for the liquid style -----
+     Instead of every module resizing in place on a tidy ring, each change is planned once:
+     a module that appears flows out of a filled neighbor, one that disappears drains into a
+     neighbor, and the order follows a soft noise field so regions move in irregular waves. */
+  function hash2(x, y, seed) {
+    var h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+    return h - Math.floor(h);
+  }
+  function smoothNoise(x, y, seed) {
+    var xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    var a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed), c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+  var NEIGHBORS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  function liquidPlan(a, b) {
+    var key = a + '>' + b;
+    if (!model.plans) model.plans = {};
+    if (model.plans[key]) return model.plans[key];
+    var n = model.n, A = model.frames[a].mods, B = model.frames[b].mods, res = model.reserved;
+    var seed = a * 7 + b * 13 + 1;
+    var delay = new Float32Array(n * n), sx = new Int8Array(n * n), sy = new Int8Array(n * n);
+    function on(M, x, y) { return x >= 0 && y >= 0 && x < n && y < n && !res[y * n + x] && M[y * n + x]; }
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      var i = y * n + x;
+      // Two octaves of noise: broad regions, then smaller eddies, plus a little per-module variation.
+      delay[i] = clamp01(0.62 * smoothNoise(x / 6.5, y / 6.5, seed) + 0.28 * smoothNoise(x / 2.6, y / 2.6, seed + 9) + 0.1 * hash2(x, y, seed + 3));
+      if (res[i] || A[i] === B[i]) continue;
+      // Appearing modules come from a neighbor that is filled now; vanishing ones go to a neighbor filled afterwards.
+      var from = A[i] ? B : A, other = A[i] ? A : B, steady = [], any = [];
+      for (var k = 0; k < 4; k++) {
+        var nx = x + NEIGHBORS[k][0], ny = y + NEIGHBORS[k][1];
+        if (!on(from, nx, ny)) continue;
+        any.push(k);
+        if (on(other, nx, ny)) steady.push(k);
+      }
+      var pool = steady.length ? steady : any;
+      if (pool.length) {
+        var pick = NEIGHBORS[pool[Math.floor(hash2(x, y, seed + 5) * pool.length) % pool.length]];
+        sx[i] = pick[0]; sy[i] = pick[1];
+      }
+    }
+    return (model.plans[key] = { delay: delay, sx: sx, sy: sy, seed: seed });
+  }
+
+  function liquidField(a, b, t) {
+    var n = model.n, A = model.frames[a].mods, B = model.frames[b].mods, res = model.reserved;
+    var plan = liquidPlan(a, b), spread = 0.5;
+    var v = new Float32Array(n * n), dx = new Float32Array(n * n), dy = new Float32Array(n * n);
+    // A slow sway through the whole pattern while it is in motion; it fades to nothing at both ends.
+    var swell = 0.11 * Math.sin(Math.PI * t), ph = plan.seed * 1.7, TAU = Math.PI * 2;
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      var i = y * n + x;
+      if (res[i]) continue;
+      var wx = swell * Math.sin(TAU * (y / 9.5 + t * 0.9) + ph), wy = swell * Math.cos(TAU * (x / 8 - t * 0.7) + ph);
+      if (A[i] === B[i]) {
+        if (A[i]) { v[i] = 1; dx[i] = wx; dy[i] = wy; }
+        continue;
+      }
+      var p = clamp01((t - plan.delay[i] * spread) / (1 - spread));
+      var e = 0.5 - 0.5 * Math.cos(Math.PI * p);            // gentle start and stop
+      var linked = plan.sx[i] !== 0 || plan.sy[i] !== 0;
+      if (B[i]) {                                           // appearing
+        if (p <= 0) continue;
+        var grow = e + 0.14 * Math.sin(Math.PI * e);        // swells slightly past full size, then settles
+        v[i] = linked ? 0.55 + 0.45 * grow : grow;
+        dx[i] = wx + plan.sx[i] * (1 - e); dy[i] = wy + plan.sy[i] * (1 - e);
+      } else {                                              // disappearing
+        if (p >= 1) continue;
+        v[i] = linked ? 1 - 0.45 * e : 1 - e;
+        dx[i] = wx + plan.sx[i] * e; dy[i] = wy + plan.sy[i] * e;
+      }
+    }
+    return { v: v, dx: dx, dy: dy };
+  }
+
+  function buildPath(v, g, parts, off) {
     var n = model.n, c = g.c, o = g.o, shape = state.shape, p = new Path2D();
     function at(x, y) { return x < 0 || y < 0 || x >= n || y >= n ? 0 : v[y * n + x]; }
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
       var val = parts === 'finders' ? 0 : v[y * n + x];
       if (val < 0.02) continue;
       var side = c * val, x0 = o + x * c + (c - side) / 2, y0 = o + y * c + (c - side) / 2;
+      if (off) { x0 += off.dx[y * n + x] * c; y0 += off.dy[y * n + x] * c; }
       if (shape === 'square') {
         p.rect(x0, y0, side, side);
       } else if (shape === 'dots') {
@@ -191,7 +268,8 @@
         p.moveTo(cx + r, cy); p.arc(cx, cy, r, 0, Math.PI * 2);
       } else {
         // A corner is round unless a neighbor on either adjoining side is filled.
-        var up = at(x, y - 1), rt = at(x + 1, y), dn = at(x, y + 1), lf = at(x - 1, y), R = side / 2;
+        var up = Math.min(1, at(x, y - 1)), rt = Math.min(1, at(x + 1, y)), dn = Math.min(1, at(x, y + 1)), lf = Math.min(1, at(x - 1, y)), R = side / 2;
+        val = Math.min(1, val);
         var tl = R * (1 - val * Math.max(up, lf)), tr = R * (1 - val * Math.max(up, rt));
         var br = R * (1 - val * Math.max(dn, rt)), bl = R * (1 - val * Math.max(dn, lf));
         if (tl + tr + br + bl < 0.05) p.rect(x0, y0, side, side);
@@ -218,7 +296,8 @@
      Neighbors pool together and pull apart like drops. The blur is zero at both ends of the
      morph, so the liquid settles into the exact pattern. */
   var maskCache = {}, edgeLut = null, forceNoFilter = false;
-  function drawLiquid(ctx, g, v, t) {
+  function drawLiquid(ctx, g, field, t) {
+    var v = field.v;
     var key = g.W + 'x' + g.H, m = maskCache[key];
     if (!m) {
       var cv = document.createElement('canvas'); cv.width = g.W; cv.height = g.H;
@@ -229,7 +308,7 @@
     mc.globalAlpha = 1;
     mc.clearRect(0, 0, g.W, g.H);
     mc.fillStyle = '#000';
-    var modules = buildPath(v, g, 'modules');
+    var modules = buildPath(v, g, 'modules', field);
     if (sigma < 0.3) {
       mc.fill(modules, 'evenodd');
     } else {
@@ -251,7 +330,8 @@
       // Steeper cut for wider blurs keeps the blob edge about a pixel wide.
       if (!edgeLut) edgeLut = new Uint8ClampedArray(256);
       var gain = Math.max(6, sigma * 2.5);
-      for (var i = 0; i < 256; i++) edgeLut[i] = 128 + (i - 128) * gain;
+      var cut = 128 - 36 * Math.sin(Math.PI * t);   // a lower cut mid-morph keeps the blobs full instead of thinning out
+      for (var i = 0; i < 256; i++) edgeLut[i] = 128 + (i - cut) * gain;
       var x0 = Math.max(0, g.o - g.c), size = Math.min(g.W - x0, g.q + g.c * 2);
       var img = mc.getImageData(x0, x0, size, size), px = img.data;
       for (var j = 3; j < px.length; j += 4) px[j] = edgeLut[px[j]];
@@ -287,7 +367,7 @@
     ctx.fillRect(0, 0, g.W, g.H);
 
     var path = null;
-    if (state.motion === 'liquid' && t > 0 && t < 1) drawLiquid(ctx, g, moduleValues(a, b, t), t);
+    if (state.motion === 'liquid' && t > 0 && t < 1) drawLiquid(ctx, g, liquidField(a, b, t), t);
     else path = buildPath(moduleValues(a, b, t), g);
     if (!path) {
       // liquid frame already painted
