@@ -37,6 +37,7 @@ Every pattern is decoded in the page with jsQR after each change. A pattern that
 
 - `engine.js` – builds the patterns and draws any moment of the animation; shared by the app and the mock-up
 - `ad-mockup.html`, `ad-mockup.js` – the screen ad mock-up
+- `station-scene.js` – paints the New York subway platform behind the screen (drawn in code, not a photo)
 
 - `app.js` – the maker's interface: settings, preview, scan test, export
 - `gif.js` – small GIF encoder (median-cut palette + LZW)

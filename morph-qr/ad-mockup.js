@@ -117,6 +117,8 @@
   $('placeMall').addEventListener('click', function () { setPlace('mall'); });
 
   // Keep the chosen place and play state across page updates.
+  paintStation($('stationArt'));
+
   var hot = window.claude && window.claude.hot;
   function start(saved) {
     if (saved && saved.place) setPlace(saved.place);

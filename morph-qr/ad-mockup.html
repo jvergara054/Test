@@ -42,9 +42,10 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 v
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- the scene ---------- */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: stretch; }
 .scene {
   position: relative; overflow: hidden; border-radius: 16px; border: 1px solid var(--line);
-  aspect-ratio: 16 / 9; min-height: 420px; container-type: size;
+  aspect-ratio: 16 / 10.5; min-height: 420px; container-type: size;
   --wall: #0f1114; --floor-a: #4a372b; --floor-b: #2a1f19; --glow: .55;
   background: var(--wall);
 }
@@ -103,8 +104,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .scene[data-place="mall"] .pillar { background: linear-gradient(90deg, #cfc8bb, #f1ede5 45%, #c9c2b4); box-shadow: 1cqw 0 2cqw rgba(60,50,40,.18); }
 
+/* The station is painted on a canvas; the simple drawn layers are only used for the mall. */
+.scene .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 38% 50%; display: none; }
+.scene[data-place="station"] .photo { display: block; }
+.scene[data-place="station"] .back, .scene[data-place="station"] .ceiling,
+.scene[data-place="station"] .floor, .scene[data-place="station"] .pillar { display: none; }
+.scene[data-place="station"] .kiosk .legs { border-color: #6d7178; }
+.scene[data-place="station"] .kiosk .shadow { left: -45%; right: -45%; height: 9%; background: radial-gradient(closest-side, rgba(0,0,0,.75), transparent); }
+
 /* The freestanding screen. */
-.kiosk { position: absolute; left: 31%; bottom: 6%; height: 84%; aspect-ratio: 9 / 19; transform: translateX(-50%); }
+.kiosk { position: absolute; left: 47%; bottom: 6%; height: 84%; aspect-ratio: 9 / 19; transform: translateX(-50%); }
 .kiosk .legs { position: absolute; left: 6%; right: 6%; top: 76%; bottom: 3%; border-left: .7cqw solid #8d9097; border-right: .7cqw solid #8d9097; }
 .kiosk .base { position: absolute; left: 0; right: 0; bottom: 0; height: 3%; background: linear-gradient(#a9acb2, #6d7076); border-radius: .3cqw; }
 .kiosk .shadow { position: absolute; left: -30%; right: -30%; bottom: -3%; height: 7%; background: radial-gradient(closest-side, rgba(0,0,0,.55), transparent); }
@@ -113,6 +122,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   position: absolute; left: 0; right: 0; top: 0; height: 78%;
   background: #050506; border-radius: .7cqw; padding: .55cqw;
   box-shadow: 0 0 5cqw rgba(255,255,255,calc(var(--glow) * .5)), 0 1cqw 2cqw rgba(0,0,0,.5);
+}
+
+.bezel::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,.10) 0 18%, transparent 18% 62%, rgba(255,255,255,.05) 62% 70%, transparent 70%);
 }
 
 /* ---------- the ad ---------- */
@@ -151,9 +165,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Close-up beside the screen. */
 .closeup {
-  position: absolute; right: 4%; top: 13%; width: 30%; max-width: 330px;
-  background: rgba(12,13,18,.82); backdrop-filter: blur(6px);
-  border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px;
+  align-self: stretch; justify-content: center;
   display: flex; flex-direction: column; gap: 8px; color: #eef0f7;
 }
 .closeup canvas { display: block; width: 100%; height: auto; border-radius: 8px; }
@@ -190,7 +203,7 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
 @media (max-width: 860px) {
   .scene { aspect-ratio: auto; height: 560px; }
   .kiosk { left: 50%; }
-  .closeup { position: static; width: auto; max-width: none; background: var(--surface); border-color: var(--line); backdrop-filter: none; }
+  .stage { grid-template-columns: minmax(0, 1fr); }
   .closeup canvas { max-width: 300px; margin: 0 auto; }
   .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dests { grid-template-columns: minmax(0, 1fr); }
@@ -208,7 +221,7 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
   <header class="head">
     <div>
       <h1>Morph QR on a public screen</h1>
-      <p>A portrait ad screen as it would stand on a platform or a mall concourse. The code on it is live: it holds still to be scanned, then melts into the next pattern.</p>
+      <p>A portrait ad screen as it would stand on a New York subway platform, or a mall concourse. The code on it is live: it holds still to be scanned, then melts into the next pattern.</p>
     </div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Location">
@@ -219,7 +232,9 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
     </div>
   </header>
 
+  <div class="stage">
   <div class="scene" id="scene" data-place="station">
+    <canvas class="photo" id="stationArt" aria-hidden="true"></canvas>
     <div class="back"></div>
     <div class="ceiling"></div>
     <div class="floor"></div>
@@ -251,16 +266,18 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
       </div>
     </div>
 
-    <aside class="closeup" id="closeup" aria-label="Close-up of the code">
-      <span class="cap">Close-up of the code</span>
-      <canvas id="bigCode" width="640" height="640"></canvas>
-      <div class="now" id="now" data-state="hold">
-        <span class="lamp" aria-hidden="true"></span><span id="nowText">Scannable now, opens</span>
-        <span class="now-url" id="nowUrl"></span>
-      </div>
-      <div class="track" id="track" aria-hidden="true"><span class="playhead" id="playhead"></span></div>
-    </aside>
   </div>
+    <aside class="closeup" id="closeup" aria-label="Close-up of the code">
+    <span class="cap">Close-up of the code</span>
+    <canvas id="bigCode" width="640" height="640"></canvas>
+    <div class="now" id="now" data-state="hold">
+      <span class="lamp" aria-hidden="true"></span><span id="nowText">Scannable now, opens</span>
+      <span class="now-url" id="nowUrl"></span>
+    </div>
+    <div class="track" id="track" aria-hidden="true"><span class="playhead" id="playhead"></span></div>
+  </aside>
+  </div>
+
 
   <section>
     <h2>How one change plays out</h2>
@@ -289,6 +306,7 @@ section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width:
 
 <script src="vendor/qrcode.js"></script>
 <script src="engine.js"></script>
+<script src="station-scene.js"></script>
 <script src="ad-mockup.js"></script>
 </body>
 </html>
