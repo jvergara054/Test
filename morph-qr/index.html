@@ -144,8 +144,8 @@
       <label class="field range" for="hold"><span>Hold each pattern <output id="holdOut" for="hold">2.5 s</output></span>
         <input type="range" id="hold" min="1" max="8" step="0.5">
       </label>
-      <label class="field range" for="morph"><span>Morph time <output id="morphOut" for="morph">0.9 s</output></span>
-        <input type="range" id="morph" min="0.3" max="2" step="0.1">
+      <label class="field range" for="morph"><span>Morph time <output id="morphOut" for="morph">2.4 s</output></span>
+        <input type="range" id="morph" min="0.3" max="5" step="0.1">
       </label>
     </fieldset>
 
@@ -186,7 +186,9 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <filter id="goo" color-interpolation-filters="sRGB">
     <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="4" result="soft"/>
-    <feComposite id="gooMix" in="soft" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0"/>
+    <feGaussianBlur id="gooBlur2" in="SourceGraphic" stdDeviation="8" result="pool"/>
+    <feComposite id="gooMix" in="soft" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0" result="part"/>
+    <feComposite id="gooMix2" in="pool" in2="part" operator="arithmetic" k1="0" k2="0" k3="1" k4="0"/>
     <feComponentTransfer><feFuncA id="gooCut" type="linear" slope="20" intercept="-9"/></feComponentTransfer>
   </filter>
 </svg>

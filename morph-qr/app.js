@@ -30,9 +30,10 @@
     tint: 45,
     motion: 'liquid',
     hold: 2.5,
-    morph: 1.4,
+    morph: 2.4,
     size: 480,
-    caption: true
+    caption: true,
+    ver: 2
   };
 
   var state = JSON.parse(JSON.stringify(DEFAULTS));
@@ -223,29 +224,29 @@
 
   function liquidField(a, b, t) {
     var n = model.n, A = model.frames[a].mods, B = model.frames[b].mods, res = model.reserved;
-    var plan = liquidPlan(a, b), spread = 0.4;
+    var plan = liquidPlan(a, b), spread = 0.45;
+    var tm = clamp01((t - 0.16) / 0.68);                    // modules only change while the pattern is molten
     var v = new Float32Array(n * n), dx = new Float32Array(n * n), dy = new Float32Array(n * n);
     // A slow sway through the whole pattern while it is in motion; it fades to nothing at both ends.
-    var st = Math.sin(Math.PI * t), swell = 0.07 * st * st, ph = plan.seed * 1.7, TAU = Math.PI * 2;
+    var st = Math.sin(Math.PI * t), swell = 0.24 * st * st, ph = plan.seed * 1.7, TAU = Math.PI * 2;
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
       var i = y * n + x;
       if (res[i]) continue;
-      var wx = swell * Math.sin(TAU * (y / 11 + t * 0.35) + ph), wy = swell * Math.cos(TAU * (x / 10 - t * 0.3) + ph);
+      var wx = swell * Math.sin(TAU * (y / 13 + x / 31 + t * 0.3) + ph), wy = swell * Math.cos(TAU * (x / 12 - y / 29 - t * 0.25) + ph);
       if (A[i] === B[i]) {
         if (A[i]) { v[i] = 1; dx[i] = wx; dy[i] = wy; }
         continue;
       }
-      var p = clamp01((t - plan.delay[i] * spread) / (1 - spread));
+      var p = clamp01((tm - plan.delay[i] * spread) / (1 - spread));
       var e = 0.5 - 0.5 * Math.cos(Math.PI * p);            // gentle start and stop
       var linked = plan.sx[i] !== 0 || plan.sy[i] !== 0;
       if (B[i]) {                                           // appearing
         if (p <= 0) continue;
-        var grow = e;
-        v[i] = linked ? 0.55 + 0.45 * grow : grow;
+        v[i] = linked ? 0.55 + 0.45 * e : Math.sqrt(e);     // area grows evenly, so the ink does not dip mid-change
         dx[i] = wx + plan.sx[i] * (1 - e); dy[i] = wy + plan.sy[i] * (1 - e);
       } else {                                              // disappearing
         if (p >= 1) continue;
-        v[i] = linked ? 1 - 0.45 * e : 1 - e;
+        v[i] = linked ? 1 - 0.45 * e : Math.sqrt(1 - e);
         dx[i] = wx + plan.sx[i] * e; dy[i] = wy + plan.sy[i] * e;
       }
     }
@@ -300,7 +301,7 @@
       var cv = document.createElement('canvas'); cv.width = cv.height = 4;
       var x = cv.getContext('2d');
       if (typeof x.filter !== 'string' || !$('gooBlur')) return false;
-      setGoo(0, 0.5, 20, 0.25);
+      setGoo(0, 0, 0.5, 0.25, 0.25, 20, 0.25);
       x.filter = 'url(#goo)';
       x.fillStyle = 'rgba(0,0,0,0.5)';
       x.fillRect(0, 0, 4, 4);
@@ -308,11 +309,18 @@
     } catch (e) { gooOK = false; }
     return gooOK;
   }
-  var gooSigma = -1;
-  function setGoo(sigma, w, gain, cut) {
-    if (sigma !== gooSigma) { $('gooBlur').setAttribute('stdDeviation', sigma.toFixed(3)); gooSigma = sigma; }
-    $('gooMix').setAttribute('k2', w.toFixed(4));
-    $('gooMix').setAttribute('k3', (1 - w).toFixed(4));
+  var gooSigmas = '';
+  /* field = a0 * sharp + a1 * (narrow blur) + a2 * (wide blur), then cut to a hard edge at `cut`. */
+  function setGoo(s1, s2, a0, a1, a2, gain, cut) {
+    var key = s1.toFixed(3) + '/' + s2.toFixed(3);
+    if (key !== gooSigmas) {
+      $('gooBlur').setAttribute('stdDeviation', s1.toFixed(3));
+      $('gooBlur2').setAttribute('stdDeviation', s2.toFixed(3));
+      gooSigmas = key;
+    }
+    $('gooMix').setAttribute('k2', a1.toFixed(4));
+    $('gooMix').setAttribute('k3', a0.toFixed(4));
+    $('gooMix2').setAttribute('k2', a2.toFixed(4));
     $('gooCut').setAttribute('slope', gain.toFixed(4));
     $('gooCut').setAttribute('intercept', (0.5 - cut * gain).toFixed(4));
   }
@@ -335,11 +343,20 @@
       m.cv.width = m.cv.height = m.tmp.width = m.tmp.height = mw;
       m.ctx = m.cv.getContext('2d', fast ? undefined : { willReadFrequently: true });
     }
-    var amount = smooth01(t / 0.3) * smooth01((1 - t) / 0.3);    // 0 at both ends, 1 through the middle
-    var sigma = g.c * 0.5 * k;
-    var w = MIX0 + (1 - MIX0) * amount;                           // share of the blurred copy
-    var cut = 0.5 - 0.14 * amount;                                // a lower cut keeps the blobs full
-    var gain = 1 / (1 - MIX0) + (Math.max(6, sigma * 2.5) - 1 / (1 - MIX0)) * amount;
+    // Melt over the first third, stay molten through the middle, set over the last third.
+    var amount = smooth01(t / 0.36) * smooth01((1 - t) / 0.36);
+    var s1 = g.c * 0.5 * k, s2 = g.c * 0.95 * k;                  // narrow blur rounds corners, wide blur pools whole regions
+    // Two stages, so sharp corners are never mixed with the wide blur (that looks ragged):
+    // first the sharp modules hand over to the narrow blur, then the narrow blur to the wide one.
+    var round = smooth01(amount / 0.4), deep = smooth01((amount - 0.3) / 0.7);
+    var w = MIX0 + (1 - MIX0) * round;
+    var a0 = 1 - w, a1 = w * (1 - deep), a2 = w * deep;
+    // A slightly low cut keeps the amount of ink about even; it dips a little more while modules are mid-change.
+    // Dots cover less of each cell than squares, so their cut sits lower to keep the ink even.
+    var cover = state.shape === 'dots' ? 0.8 : 1;
+    var cut = 0.5 - (0.5 - 0.41 * cover) * round - 0.06 * cover * Math.pow(Math.sin(Math.PI * clamp01((t - 0.16) / 0.68)), 2);
+    var g0 = 1 / (1 - MIX0);
+    var gain = g0 + (Math.max(6, (s1 + (s2 - s1) * deep) * 2.5) - g0) * round;
     var mc = m.ctx;
     mc.setTransform(1, 0, 0, 1, 0, 0);
     mc.globalCompositeOperation = 'source-over';
@@ -348,36 +365,44 @@
     mc.fillStyle = '#000';
     var modules = buildPath(v, g, 'modules', field);
     if (fast) {
-      setGoo(sigma, w, gain, cut);
+      setGoo(s1, s2, a0, a1, a2, gain, cut);
       mc.setTransform(k, 0, 0, k, 0, 0);
       mc.filter = 'none';
       mc.filter = 'url(#goo)';
       mc.fill(modules, 'evenodd');
       mc.filter = 'none';
     } else {
-      mc.globalAlpha = w;
+      mc.globalCompositeOperation = 'lighter';
       if (typeof mc.filter === 'string' && !forceNoFilter) {
         mc.setTransform(k, 0, 0, k, 0, 0);
-        mc.filter = 'blur(' + sigma.toFixed(2) + 'px)';
-        mc.fill(modules, 'evenodd');
+        [[s1, a1], [s2, a2]].forEach(function (b) {
+          if (b[1] < 0.002) return;
+          mc.globalAlpha = b[1];
+          mc.filter = 'blur(' + b[0].toFixed(2) + 'px)';
+          mc.fill(modules, 'evenodd');
+        });
         mc.filter = 'none';
       } else {
         // No canvas blur in this browser: soften by scaling down and back up.
-        var tc = m.tmp.getContext('2d');
+        var tc = m.tmp.getContext('2d'), sc = m.small.getContext('2d');
         tc.setTransform(1, 0, 0, 1, 0, 0);
         tc.clearRect(0, 0, mw, mw);
         tc.setTransform(k, 0, 0, k, 0, 0);
         tc.fill(modules, 'evenodd');
-        var sw = Math.max(8, Math.round(mw / Math.max(1, sigma * 1.6))), sc = m.small.getContext('2d');
-        if (m.small.width !== sw) { m.small.width = sw; m.small.height = sw; } else sc.clearRect(0, 0, sw, sw);
-        sc.imageSmoothingQuality = 'high';
-        sc.drawImage(m.tmp, 0, 0, mw, mw, 0, 0, sw, sw);
         mc.imageSmoothingQuality = 'high';
-        mc.drawImage(m.small, 0, 0, sw, sw, 0, 0, mw, mw);
+        [[s1, a1], [s2, a2]].forEach(function (b) {
+          if (b[1] < 0.002) return;
+          var sw = Math.max(8, Math.round(mw / Math.max(1, b[0] * 1.6)));
+          m.small.width = sw; m.small.height = sw;
+          sc.imageSmoothingQuality = 'high';
+          sc.drawImage(m.tmp, 0, 0, mw, mw, 0, 0, sw, sw);
+          mc.globalAlpha = b[1];
+          mc.drawImage(m.small, 0, 0, sw, sw, 0, 0, mw, mw);
+        });
       }
       mc.setTransform(k, 0, 0, k, 0, 0);
       mc.globalCompositeOperation = 'lighter';
-      mc.globalAlpha = 1 - w;
+      mc.globalAlpha = a0;
       mc.fill(modules, 'evenodd');
       mc.globalCompositeOperation = 'source-over';
       mc.globalAlpha = 1;
@@ -868,7 +893,7 @@
       var g = geometry(state.size, model.n, cap);
       var cv = document.createElement('canvas'); cv.width = g.W; cv.height = g.H;
       var ctx = cv.getContext('2d', { willReadFrequently: true });
-      var steps = Math.max(2, Math.round(state.morph * 1000 / 30)), stepMs = 30;   // 33 frames a second
+      var steps = Math.max(2, Math.round(state.morph * 1000 / 40)), stepMs = 40;   // 25 frames a second
       var plan = [];
       for (var k = 0; k < N; k++) {
         plan.push({ a: k, b: k, t: 0, ms: N < 2 ? 1000 : state.hold * 1000 });
@@ -952,6 +977,8 @@
     Object.keys(DEFAULTS).forEach(function (k) {
       if (saved[k] !== undefined && typeof saved[k] === typeof DEFAULTS[k] || (k === 'image' && typeof saved[k] === 'string')) state[k] = saved[k];
     });
+    // Settings saved before the liquid motion was slowed down: bring the morph up to the pace it needs.
+    if (saved.ver !== 2) { state.morph = Math.max(state.morph, DEFAULTS.morph); state.ver = 2; }
     if (!Array.isArray(state.frames) || state.frames.length < 2) state.frames = JSON.parse(JSON.stringify(DEFAULTS.frames));
     state.frames = state.frames.slice(0, MAX_DESTS).map(function (f) {
       return { label: String((f && f.label) || ''), url: String((f && f.url) || '') };
