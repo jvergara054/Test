@@ -17,6 +17,10 @@ All patterns are forced to the same QR version so the grid stays the same size a
 - Pattern and background colors, with presets.
 - An image, used either as a fill for the dark modules or as a center logo (the logo switches error correction to level H).
 
+## Motion
+
+Liquid (modules pool together and pull apart like drops), ripple, sweep, scatter and melt. Each pattern holds still between morphs so it can be scanned.
+
 ## Scan test
 
 Every pattern is decoded in the page with jsQR after each change. A pattern that cannot be read is flagged before export.

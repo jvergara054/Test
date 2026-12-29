@@ -28,7 +28,7 @@
     imageName: '',
     imageUse: 'fill',
     tint: 45,
-    motion: 'ripple',
+    motion: 'liquid',
     hold: 2.5,
     morph: 0.9,
     size: 480,
@@ -146,7 +146,7 @@
     var d = new Float32Array(n * n), c = (n - 1) / 2, maxD = Math.sqrt(2) * c;
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
       var v = 0;
-      if (motion === 'ripple') v = Math.sqrt((x - c) * (x - c) + (y - c) * (y - c)) / maxD;
+      if (motion === 'ripple' || motion === 'liquid') v = Math.sqrt((x - c) * (x - c) + (y - c) * (y - c)) / maxD;
       else if (motion === 'sweep') v = (x + y) / (2 * (n - 1));
       else if (motion === 'scatter') { var h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; v = h - Math.floor(h); }
       d[y * n + x] = v;
@@ -167,7 +167,7 @@
   function moduleValues(a, b, t) {
     var n = model.n, A = model.frames[a].mods, B = model.frames[b].mods, res = model.reserved;
     var v = new Float32Array(n * n);
-    var d = delays(n, state.motion), spread = state.motion === 'melt' ? 0 : 0.6;
+    var d = delays(n, state.motion), spread = state.motion === 'melt' ? 0 : state.motion === 'liquid' ? 0.45 : 0.6;
     for (var i = 0; i < v.length; i++) {
       if (res[i]) continue;
       if (t <= 0 || A[i] === B[i]) { v[i] = A[i]; continue; }
@@ -177,11 +177,11 @@
     return v;
   }
 
-  function buildPath(v, g) {
+  function buildPath(v, g, parts) {
     var n = model.n, c = g.c, o = g.o, shape = state.shape, p = new Path2D();
     function at(x, y) { return x < 0 || y < 0 || x >= n || y >= n ? 0 : v[y * n + x]; }
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
-      var val = v[y * n + x];
+      var val = parts === 'finders' ? 0 : v[y * n + x];
       if (val < 0.02) continue;
       var side = c * val, x0 = o + x * c + (c - side) / 2, y0 = o + y * c + (c - side) / 2;
       if (shape === 'square') {
@@ -199,7 +199,7 @@
       }
     }
     // Finder patterns: outer ring (7 cells), gap (5), center (3). Filled with the even-odd rule.
-    [[0, 0], [n - 7, 0], [0, n - 7]].forEach(function (f) {
+    (parts === 'modules' ? [] : [[0, 0], [n - 7, 0], [0, n - 7]]).forEach(function (f) {
       var fx = o + f[0] * c, fy = o + f[1] * c;
       if (shape === 'square') {
         p.rect(fx, fy, 7 * c, 7 * c); p.rect(fx + c, fy + c, 5 * c, 5 * c); p.rect(fx + 2 * c, fy + 2 * c, 3 * c, 3 * c);
@@ -212,6 +212,63 @@
       }
     });
     return p;
+  }
+
+  /* Liquid morph: blur the shrinking and growing modules, then cut the blur back to a hard edge.
+     Neighbors pool together and pull apart like drops. The blur is zero at both ends of the
+     morph, so the liquid settles into the exact pattern. */
+  var maskCache = {}, edgeLut = null, forceNoFilter = false;
+  function drawLiquid(ctx, g, v, t) {
+    var key = g.W + 'x' + g.H, m = maskCache[key];
+    if (!m) {
+      var cv = document.createElement('canvas'); cv.width = g.W; cv.height = g.H;
+      m = maskCache[key] = { cv: cv, ctx: cv.getContext('2d', { willReadFrequently: true }), small: document.createElement('canvas') };
+    }
+    var mc = m.ctx, sigma = g.c * 0.5 * Math.sin(Math.PI * t);
+    mc.globalCompositeOperation = 'source-over';
+    mc.globalAlpha = 1;
+    mc.clearRect(0, 0, g.W, g.H);
+    mc.fillStyle = '#000';
+    var modules = buildPath(v, g, 'modules');
+    if (sigma < 0.3) {
+      mc.fill(modules, 'evenodd');
+    } else {
+      if (typeof mc.filter === 'string' && !forceNoFilter) {
+        mc.filter = 'blur(' + sigma.toFixed(2) + 'px)';
+        mc.fill(modules, 'evenodd');
+        mc.filter = 'none';
+      } else {
+        // No canvas blur in this browser: soften by scaling down and back up.
+        mc.fill(modules, 'evenodd');
+        var k = Math.max(1, sigma * 1.6), sw = Math.max(8, Math.round(g.W / k)), sc = m.small.getContext('2d');
+        m.small.width = sw; m.small.height = sw;
+        sc.imageSmoothingQuality = 'high';
+        sc.drawImage(m.cv, 0, 0, g.W, g.W, 0, 0, sw, sw);
+        mc.clearRect(0, 0, g.W, g.H);
+        mc.imageSmoothingQuality = 'high';
+        mc.drawImage(m.small, 0, 0, sw, sw, 0, 0, g.W, g.W);
+      }
+      // Steeper cut for wider blurs keeps the blob edge about a pixel wide.
+      if (!edgeLut) edgeLut = new Uint8ClampedArray(256);
+      var gain = Math.max(6, sigma * 2.5);
+      for (var i = 0; i < 256; i++) edgeLut[i] = 128 + (i - 128) * gain;
+      var x0 = Math.max(0, g.o - g.c), size = Math.min(g.W - x0, g.q + g.c * 2);
+      var img = mc.getImageData(x0, x0, size, size), px = img.data;
+      for (var j = 3; j < px.length; j += 4) px[j] = edgeLut[px[j]];
+      mc.putImageData(img, x0, x0);
+    }
+    mc.fill(buildPath(v, g, 'finders'), 'evenodd');
+    mc.globalCompositeOperation = 'source-in';
+    mc.fillStyle = state.fg;
+    mc.fillRect(0, 0, g.W, g.H);
+    if (useFill()) {
+      mc.globalCompositeOperation = 'source-atop';
+      mc.globalAlpha = 1 - state.tint / 100;
+      drawImageFit(mc, imageEl, g.o, g.o, g.q, g.q, true);
+    }
+    mc.globalCompositeOperation = 'source-over';
+    mc.globalAlpha = 1;
+    ctx.drawImage(m.cv, 0, 0);
   }
 
   function drawImageFit(ctx, img, x, y, w, h, cover) {
@@ -229,8 +286,12 @@
     ctx.fillStyle = state.bg;
     ctx.fillRect(0, 0, g.W, g.H);
 
-    var path = buildPath(moduleValues(a, b, t), g);
-    if (useFill()) {
+    var path = null;
+    if (state.motion === 'liquid' && t > 0 && t < 1) drawLiquid(ctx, g, moduleValues(a, b, t), t);
+    else path = buildPath(moduleValues(a, b, t), g);
+    if (!path) {
+      // liquid frame already painted
+    } else if (useFill()) {
       ctx.save();
       ctx.clip(path, 'evenodd');
       ctx.fillStyle = state.fg;
@@ -765,7 +826,9 @@
       state: state,
       frames: function () { return model.frames.map(function (f) { return { url: f.url, label: f.label }; }); },
       scan: function () { return scanResults.slice(); },
-      result: function () { return resultBlob; }
+      result: function () { return resultBlob; },
+      noFilter: function (on) { forceNoFilter = on; },
+      seek: function (s) { clock = s; playing = false; renderStage(true); }
     };
   }
 
