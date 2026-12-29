@@ -183,6 +183,14 @@
   <p>Codes are made in your browser. Links are written straight into each pattern, so nothing expires and no redirect service sits in between.</p>
 </footer>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="goo" color-interpolation-filters="sRGB">
+    <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="4" result="soft"/>
+    <feComposite id="gooMix" in="soft" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.5" k3="0.5" k4="0"/>
+    <feComponentTransfer><feFuncA id="gooCut" type="linear" slope="20" intercept="-9"/></feComponentTransfer>
+  </filter>
+</svg>
+
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/jsQR.js"></script>
 <script src="gif.js"></script>

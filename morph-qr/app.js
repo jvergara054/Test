@@ -202,18 +202,17 @@
     function on(M, x, y) { return x >= 0 && y >= 0 && x < n && y < n && !res[y * n + x] && M[y * n + x]; }
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
       var i = y * n + x;
-      // Two octaves of noise: broad regions, then smaller eddies, plus a little per-module variation.
-      delay[i] = clamp01(0.62 * smoothNoise(x / 6.5, y / 6.5, seed) + 0.28 * smoothNoise(x / 2.6, y / 2.6, seed + 9) + 0.1 * hash2(x, y, seed + 3));
+      // Broad regions with a little finer variation. Neighbors start at nearly the same time, so nothing flickers.
+      delay[i] = clamp01(0.8 * smoothNoise(x / 7, y / 7, seed) + 0.2 * smoothNoise(x / 3.2, y / 3.2, seed + 9));
       if (res[i] || A[i] === B[i]) continue;
       // Appearing modules come from a neighbor that is filled now; vanishing ones go to a neighbor filled afterwards.
-      var from = A[i] ? B : A, other = A[i] ? A : B, steady = [], any = [];
+      var from = A[i] ? B : A, other = A[i] ? A : B, steady = [];
       for (var k = 0; k < 4; k++) {
         var nx = x + NEIGHBORS[k][0], ny = y + NEIGHBORS[k][1];
         if (!on(from, nx, ny)) continue;
-        any.push(k);
         if (on(other, nx, ny)) steady.push(k);
       }
-      var pool = steady.length ? steady : any;
+      var pool = steady;   // only neighbors that stay filled, so a moving module is always hidden where it starts or ends
       if (pool.length) {
         var pick = NEIGHBORS[pool[Math.floor(hash2(x, y, seed + 5) * pool.length) % pool.length]];
         sx[i] = pick[0]; sy[i] = pick[1];
@@ -224,14 +223,14 @@
 
   function liquidField(a, b, t) {
     var n = model.n, A = model.frames[a].mods, B = model.frames[b].mods, res = model.reserved;
-    var plan = liquidPlan(a, b), spread = 0.5;
+    var plan = liquidPlan(a, b), spread = 0.4;
     var v = new Float32Array(n * n), dx = new Float32Array(n * n), dy = new Float32Array(n * n);
     // A slow sway through the whole pattern while it is in motion; it fades to nothing at both ends.
-    var swell = 0.11 * Math.sin(Math.PI * t), ph = plan.seed * 1.7, TAU = Math.PI * 2;
+    var st = Math.sin(Math.PI * t), swell = 0.07 * st * st, ph = plan.seed * 1.7, TAU = Math.PI * 2;
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
       var i = y * n + x;
       if (res[i]) continue;
-      var wx = swell * Math.sin(TAU * (y / 9.5 + t * 0.9) + ph), wy = swell * Math.cos(TAU * (x / 8 - t * 0.7) + ph);
+      var wx = swell * Math.sin(TAU * (y / 11 + t * 0.35) + ph), wy = swell * Math.cos(TAU * (x / 10 - t * 0.3) + ph);
       if (A[i] === B[i]) {
         if (A[i]) { v[i] = 1; dx[i] = wx; dy[i] = wy; }
         continue;
@@ -241,7 +240,7 @@
       var linked = plan.sx[i] !== 0 || plan.sy[i] !== 0;
       if (B[i]) {                                           // appearing
         if (p <= 0) continue;
-        var grow = e + 0.14 * Math.sin(Math.PI * e);        // swells slightly past full size, then settles
+        var grow = e;
         v[i] = linked ? 0.55 + 0.45 * grow : grow;
         dx[i] = wx + plan.sx[i] * (1 - e); dy[i] = wy + plan.sy[i] * (1 - e);
       } else {                                              // disappearing
@@ -292,63 +291,151 @@
     return p;
   }
 
-  /* Liquid morph: blur the shrinking and growing modules, then cut the blur back to a hard edge.
-     Neighbors pool together and pull apart like drops. The blur is zero at both ends of the
-     morph, so the liquid settles into the exact pattern. */
+  /* Can this browser run the whole liquid effect as one canvas filter? Then no pixels are read back and frames stay cheap. */
+  var gooOK = null;
+  function gooSupported() {
+    if (gooOK !== null) return gooOK;
+    gooOK = false;
+    try {
+      var cv = document.createElement('canvas'); cv.width = cv.height = 4;
+      var x = cv.getContext('2d');
+      if (typeof x.filter !== 'string' || !$('gooBlur')) return false;
+      setGoo(0, 0.5, 20, 0.25);
+      x.filter = 'url(#goo)';
+      x.fillStyle = 'rgba(0,0,0,0.5)';
+      x.fillRect(0, 0, 4, 4);
+      gooOK = x.getImageData(1, 1, 1, 1).data[3] > 250;
+    } catch (e) { gooOK = false; }
+    return gooOK;
+  }
+  var gooSigma = -1;
+  function setGoo(sigma, w, gain, cut) {
+    if (sigma !== gooSigma) { $('gooBlur').setAttribute('stdDeviation', sigma.toFixed(3)); gooSigma = sigma; }
+    $('gooMix').setAttribute('k2', w.toFixed(4));
+    $('gooMix').setAttribute('k3', (1 - w).toFixed(4));
+    $('gooCut').setAttribute('slope', gain.toFixed(4));
+    $('gooCut').setAttribute('intercept', (0.5 - cut * gain).toFixed(4));
+  }
+  function smooth01(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
+
+  /* The liquid look: a blurred copy of the modules is mixed with the sharp one, then cut back to a hard
+     edge, so neighbors pool together. The blur width never changes during a morph; only the mix does.
+     (Changing the blur width frame by frame makes the outline step in tiny jerks.) At the start and
+     end the mix and cut reproduce the sharp pattern exactly, so nothing pops when a pattern sets. */
   var maskCache = {}, edgeLut = null, forceNoFilter = false;
+  var MIX0 = 0.45;
   function drawLiquid(ctx, g, field, t) {
-    var v = field.v;
-    var key = g.W + 'x' + g.H, m = maskCache[key];
+    var v = field.v, fast = gooSupported() && !forceNoFilter;
+    // On a high-resolution preview the blobs are drawn at half size and scaled up: a quarter of the work.
+    var k = g.live && g.W >= 800 ? 0.5 : 1;
+    var mw = Math.round(g.W * k);
+    var key = mw + ':' + fast, m = maskCache[key];
     if (!m) {
-      var cv = document.createElement('canvas'); cv.width = g.W; cv.height = g.H;
-      m = maskCache[key] = { cv: cv, ctx: cv.getContext('2d', { willReadFrequently: true }), small: document.createElement('canvas') };
+      m = maskCache[key] = { cv: document.createElement('canvas'), tmp: document.createElement('canvas'), small: document.createElement('canvas') };
+      m.cv.width = m.cv.height = m.tmp.width = m.tmp.height = mw;
+      m.ctx = m.cv.getContext('2d', fast ? undefined : { willReadFrequently: true });
     }
-    var mc = m.ctx, sigma = g.c * 0.5 * Math.sin(Math.PI * t);
+    var amount = smooth01(t / 0.3) * smooth01((1 - t) / 0.3);    // 0 at both ends, 1 through the middle
+    var sigma = g.c * 0.5 * k;
+    var w = MIX0 + (1 - MIX0) * amount;                           // share of the blurred copy
+    var cut = 0.5 - 0.14 * amount;                                // a lower cut keeps the blobs full
+    var gain = 1 / (1 - MIX0) + (Math.max(6, sigma * 2.5) - 1 / (1 - MIX0)) * amount;
+    var mc = m.ctx;
+    mc.setTransform(1, 0, 0, 1, 0, 0);
     mc.globalCompositeOperation = 'source-over';
     mc.globalAlpha = 1;
-    mc.clearRect(0, 0, g.W, g.H);
+    mc.clearRect(0, 0, mw, mw);
     mc.fillStyle = '#000';
     var modules = buildPath(v, g, 'modules', field);
-    if (sigma < 0.3) {
+    if (fast) {
+      setGoo(sigma, w, gain, cut);
+      mc.setTransform(k, 0, 0, k, 0, 0);
+      mc.filter = 'none';
+      mc.filter = 'url(#goo)';
       mc.fill(modules, 'evenodd');
+      mc.filter = 'none';
     } else {
+      mc.globalAlpha = w;
       if (typeof mc.filter === 'string' && !forceNoFilter) {
+        mc.setTransform(k, 0, 0, k, 0, 0);
         mc.filter = 'blur(' + sigma.toFixed(2) + 'px)';
         mc.fill(modules, 'evenodd');
         mc.filter = 'none';
       } else {
         // No canvas blur in this browser: soften by scaling down and back up.
-        mc.fill(modules, 'evenodd');
-        var k = Math.max(1, sigma * 1.6), sw = Math.max(8, Math.round(g.W / k)), sc = m.small.getContext('2d');
-        m.small.width = sw; m.small.height = sw;
+        var tc = m.tmp.getContext('2d');
+        tc.setTransform(1, 0, 0, 1, 0, 0);
+        tc.clearRect(0, 0, mw, mw);
+        tc.setTransform(k, 0, 0, k, 0, 0);
+        tc.fill(modules, 'evenodd');
+        var sw = Math.max(8, Math.round(mw / Math.max(1, sigma * 1.6))), sc = m.small.getContext('2d');
+        if (m.small.width !== sw) { m.small.width = sw; m.small.height = sw; } else sc.clearRect(0, 0, sw, sw);
         sc.imageSmoothingQuality = 'high';
-        sc.drawImage(m.cv, 0, 0, g.W, g.W, 0, 0, sw, sw);
-        mc.clearRect(0, 0, g.W, g.H);
+        sc.drawImage(m.tmp, 0, 0, mw, mw, 0, 0, sw, sw);
         mc.imageSmoothingQuality = 'high';
-        mc.drawImage(m.small, 0, 0, sw, sw, 0, 0, g.W, g.W);
+        mc.drawImage(m.small, 0, 0, sw, sw, 0, 0, mw, mw);
       }
-      // Steeper cut for wider blurs keeps the blob edge about a pixel wide.
+      mc.setTransform(k, 0, 0, k, 0, 0);
+      mc.globalCompositeOperation = 'lighter';
+      mc.globalAlpha = 1 - w;
+      mc.fill(modules, 'evenodd');
+      mc.globalCompositeOperation = 'source-over';
+      mc.globalAlpha = 1;
       if (!edgeLut) edgeLut = new Uint8ClampedArray(256);
-      var gain = Math.max(6, sigma * 2.5);
-      var cut = 128 - 36 * Math.sin(Math.PI * t);   // a lower cut mid-morph keeps the blobs full instead of thinning out
-      for (var i = 0; i < 256; i++) edgeLut[i] = 128 + (i - cut) * gain;
-      var x0 = Math.max(0, g.o - g.c), size = Math.min(g.W - x0, g.q + g.c * 2);
-      var img = mc.getImageData(x0, x0, size, size), px = img.data;
+      for (var i = 0; i < 256; i++) edgeLut[i] = 127.5 + (i - cut * 255) * gain;
+      var img = mc.getImageData(0, 0, mw, mw), px = img.data;
       for (var j = 3; j < px.length; j += 4) px[j] = edgeLut[px[j]];
-      mc.putImageData(img, x0, x0);
+      mc.putImageData(img, 0, 0);
     }
-    mc.fill(buildPath(v, g, 'finders'), 'evenodd');
-    mc.globalCompositeOperation = 'source-in';
-    mc.fillStyle = state.fg;
-    mc.fillRect(0, 0, g.W, g.H);
+    // For the first and last tenth of the morph, cross-fade between the exact sharp modules and the
+    // liquid layer, so the pattern eases into and out of the effect with no visible switch.
+    var xf = smooth01(t / 0.1) * smooth01((1 - t) / 0.1), out = m.cv, oc = mc, scale = k, ow = mw;
+    if (xf < 1) {
+      if (!m.full || m.full.width !== g.W) { m.full = document.createElement('canvas'); m.full.width = m.full.height = g.W; }
+      out = m.full; oc = out.getContext('2d'); scale = 1; ow = g.W;
+      oc.setTransform(1, 0, 0, 1, 0, 0);
+      oc.globalCompositeOperation = 'source-over';
+      oc.clearRect(0, 0, ow, ow);
+      oc.imageSmoothingQuality = 'high';
+      oc.globalAlpha = xf;
+      oc.drawImage(m.cv, 0, 0, mw, mw, 0, 0, ow, ow);
+      oc.globalCompositeOperation = 'lighter';
+      oc.globalAlpha = 1 - xf;
+      oc.fillStyle = '#000';
+      oc.fill(modules, 'evenodd');
+    }
+    oc.setTransform(scale, 0, 0, scale, 0, 0);
+    oc.globalAlpha = 1;
+    oc.globalCompositeOperation = 'source-in';
+    oc.fillStyle = state.fg;
+    oc.fillRect(0, 0, g.W, g.W);
     if (useFill()) {
-      mc.globalCompositeOperation = 'source-atop';
-      mc.globalAlpha = 1 - state.tint / 100;
-      drawImageFit(mc, imageEl, g.o, g.o, g.q, g.q, true);
+      oc.globalCompositeOperation = 'source-atop';
+      oc.globalAlpha = 1 - state.tint / 100;
+      drawImageFit(oc, imageEl, g.o, g.o, g.q, g.q, true);
     }
-    mc.globalCompositeOperation = 'source-over';
-    mc.globalAlpha = 1;
-    ctx.drawImage(m.cv, 0, 0);
+    oc.globalCompositeOperation = 'source-over';
+    oc.globalAlpha = 1;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(out, 0, 0, ow, ow, 0, 0, g.W, g.W);
+    // The corner markers never move, so they are drawn crisp on top.
+    inkPath(ctx, g, buildPath(v, g, 'finders'));
+  }
+
+  /* Fill a path with the pattern color, or with the image when it is used as the fill. */
+  function inkPath(ctx, g, path) {
+    if (useFill()) {
+      ctx.save();
+      ctx.clip(path, 'evenodd');
+      ctx.fillStyle = state.fg;
+      ctx.fillRect(g.o, g.o, g.q, g.q);
+      ctx.globalAlpha = 1 - state.tint / 100;
+      drawImageFit(ctx, imageEl, g.o, g.o, g.q, g.q, true);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = state.fg;
+      ctx.fill(path, 'evenodd');
+    }
   }
 
   function drawImageFit(ctx, img, x, y, w, h, cover) {
@@ -369,20 +456,7 @@
     var path = null;
     if (state.motion === 'liquid' && t > 0 && t < 1) drawLiquid(ctx, g, liquidField(a, b, t), t);
     else path = buildPath(moduleValues(a, b, t), g);
-    if (!path) {
-      // liquid frame already painted
-    } else if (useFill()) {
-      ctx.save();
-      ctx.clip(path, 'evenodd');
-      ctx.fillStyle = state.fg;
-      ctx.fillRect(g.o, g.o, g.q, g.q);
-      ctx.globalAlpha = 1 - state.tint / 100;
-      drawImageFit(ctx, imageEl, g.o, g.o, g.q, g.q, true);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = state.fg;
-      ctx.fill(path, 'evenodd');
-    }
+    if (path) inkPath(ctx, g, path);
 
     if (useLogo()) {
       var k = logoCells(n), s = g.o + ((n - k) / 2) * g.c, size = k * g.c, pad = g.c * 0.6;
@@ -426,8 +500,11 @@
   function renderStage(force) {
     if (!model) return;
     var loc = locate(clock);
-    var g = geometry(960, model.n, useCaption());
-    var key = loc.a + ':' + loc.b + ':' + loc.t.toFixed(4);
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var W = Math.max(480, Math.min(960, Math.round((stage.clientWidth || 480) * dpr)));
+    var g = geometry(W, model.n, useCaption());
+    g.live = true;
+    var key = W + ':' + loc.a + ':' + loc.b + ':' + loc.t.toFixed(4);
     if (!force && key === lastDrawKey) { movePlayhead(loc); return; }
     lastDrawKey = key;
     if (stage.width !== g.W || stage.height !== g.H) { stage.width = g.W; stage.height = g.H; }
@@ -791,7 +868,7 @@
       var g = geometry(state.size, model.n, cap);
       var cv = document.createElement('canvas'); cv.width = g.W; cv.height = g.H;
       var ctx = cv.getContext('2d', { willReadFrequently: true });
-      var steps = Math.max(2, Math.round(state.morph * 20)), stepMs = state.morph * 1000 / steps;
+      var steps = Math.max(2, Math.round(state.morph * 1000 / 30)), stepMs = 30;   // 33 frames a second
       var plan = [];
       for (var k = 0; k < N; k++) {
         plan.push({ a: k, b: k, t: 0, ms: N < 2 ? 1000 : state.hold * 1000 });
